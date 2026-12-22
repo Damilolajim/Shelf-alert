@@ -3,7 +3,7 @@
 <style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:640px;margin:auto;padding:16px}input,button{font:inherit;min-height:44px;margin:4px}article{border:1px solid gray;border-radius:8px;padding:12px;margin:8px 0}.low{border:3px solid #d99a00}[hidden]{display:none}</style></head><body>
 <h1>Shelf Alert</h1>
 <form id="login"><input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password" required><button value="in">Log in</button><button value="up">Sign up</button></form>
-<div id="app" hidden><button id="scan" type="button">Scan a sale</button><p id="msg" role="status"></p><div id="reader"></div><div id="list"></div>
+<div id="app" hidden><button id="scan" type="button">Scan a sale</button><input id="typed" inputmode="numeric" placeholder="Or type barcode"><button id="typedsell" type="button">Sell</button><p id="msg" role="status"></p><div id="reader"></div><div id="list"></div>
 <form id="add"><input name="name" placeholder="Product" required><input name="barcode" id="code" placeholder="Barcode"><button type="button" id="scancode">Scan barcode</button><input name="location" placeholder="Aisle 1, Shelf 14B" required><input name="shelf" type="number" min="0" placeholder="On shelf" required><input name="store" type="number" min="0" placeholder="In storeroom" required><input name="alert" type="number" min="0" placeholder="Alert at" required><button>Add product</button></form></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
@@ -40,17 +40,19 @@ let cam;
 async function stop(){if(!cam)return;const c=cam;cam=null;try{await c.stop()}catch(e){}c.clear()}
 async function scan(done){
  if(cam)return stop();
- cam=new Html5Qrcode('reader');$('msg').textContent='Point at a barcode. Tap the scan button again to cancel.';
+ cam=new Html5Qrcode('reader',{formatsToSupport:['EAN_13','EAN_8','UPC_A','UPC_E','CODE_128'].map(f=>Html5QrcodeSupportedFormats[f])});$('msg').textContent='Point at a barcode. Tap the scan button again to cancel.';
  let got=false;
- try{await cam.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:140}},async code=>{if(got)return;got=true;await stop();done(code)})}
- catch(e){cam=null;$('msg').textContent='Camera did not start. Allow camera access and try again.'}
+ try{await cam.start({facingMode:'environment'},{fps:10,videoConstraints:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}},async code=>{if(got)return;got=true;await stop();await done(code);$('msg').scrollIntoView({block:'center'})})}
+ catch(e){cam=null;console.log(e);$('msg').textContent='Camera did not start. Allow camera access and try again.'}
 }
-$('scan').onclick=()=>scan(async code=>{
+async function sell(code){
  const p=ok(await db.from('products').select().eq('barcode',code))[0];
  if(!p)return $('msg').textContent='No product has barcode '+code;
  if(!p.shelf)return $('msg').textContent=p.name+' shows 0 on shelf. Restock it first.';
  ok(await db.rpc('act',{p:p.id,what:'sell'}));
- $('msg').textContent='Sold 1 '+p.name+'. '+(p.shelf-1)+' left'+(p.shelf-1<=p.alert?': LOW STOCK':'');load()});
-$('scancode').onclick=()=>scan(code=>{$('code').value=code;$('msg').textContent='Barcode added: '+code});
+ $('msg').textContent='Sold 1 '+p.name+'. '+(p.shelf-1)+' left'+(p.shelf-1<=p.alert?': LOW STOCK':'');load()}
+$('scan').onclick=()=>{$('msg').scrollIntoView();scan(sell)};
+$('typedsell').onclick=()=>{const c=$('typed').value.trim();if(c){sell(c);$('typed').value=''}};
+$('scancode').onclick=()=>{$('msg').scrollIntoView();scan(code=>{$('code').value=code;$('msg').textContent='Got barcode '+code+'. Fill in the rest and tap Add product.'})};
 start();
 </script></body></html>
